@@ -1,0 +1,384 @@
+================================================================================
+  NOVO PRECISION — MCC PRODUCTION DASHBOARD
+  Machine: CP19-0304 (7-Station Rotary Indexer)
+  PLC: B&R via OPC-UA @ opc.tcp://192.168.150.2:4840
+================================================================================
+
+TABLE OF CONTENTS
+  1. Prerequisites
+  2. Network Setup
+  3. Starting the Dashboard
+  4. Stopping the Dashboard
+  5. Scoreboard Page (Main View)
+  6. How to Start / Restart a Shift
+  7. What Each Metric Means
+  8. Station Detail Page
+  9. API Endpoints (for developers)
+  10. OPC-UA Node Map (verified from PLC)
+  11. Troubleshooting
+  12. File Structure
+
+================================================================================
+1. PREREQUISITES
+================================================================================
+
+  Software needed on the PC:
+    - Python 3.10+ (python.exe must be on PATH)
+    - pip packages: flask, numpy, scikit-learn, asyncua
+
+  Install packages (one time):
+    pip install flask numpy scikit-learn asyncua
+
+  Or use:
+    pip install -r requirements.txt
+
+================================================================================
+2. NETWORK SETUP
+================================================================================
+
+  The PC must be on the same Ethernet network as the B&R PLC.
+  PLC IP:   192.168.150.2
+  PLC Port: 4840 (OPC-UA)
+
+  Quick test — open Command Prompt and run:
+    ping 192.168.150.2
+
+  If you get a reply (e.g. 14ms), you're connected.
+  If it times out, check:
+    - Ethernet cable is plugged in
+    - PC has an IP in the 192.168.150.x subnet (e.g. 192.168.150.10)
+    - No firewall blocking port 4840
+
+================================================================================
+3. STARTING THE DASHBOARD
+================================================================================
+
+  OPTION A — Double-click the batch file:
+    run_live.bat
+
+  OPTION B — From command prompt:
+    cd C:\Users\shrut\Downloads\novo\novo\novo
+    python novo_intelligence.py --live
+
+  What happens on startup:
+    1. SQLite database (novo_historian.db) is created if it doesn't exist
+    2. OPC-UA thread connects to the PLC at 192.168.150.2:4840
+    3. Flask web server starts on port 5000
+    4. Browser auto-opens to http://localhost:5000
+
+  Console will show:
+    [OPC-UA] Connected.
+    [OPC-UA] Resolved 25/25 nodes
+    [OPC-UA] poll#1 key={'mm_status': 1, 'part_count': 47, ...}
+
+  If PLC is not reachable:
+    [OPC-UA] Error: ... Retrying in 5s...
+    Dashboard will show "OFF" in the OPC indicator, but the web page still loads.
+    It will auto-reconnect when the PLC becomes available.
+
+  Dashboard URLs:
+    Scoreboard (main): http://localhost:5000
+    Station detail:    http://localhost:5000/detail
+    Debug (raw PLC):   http://localhost:5000/api/debug
+
+  Any device on the same network can also access it using the PC's IP:
+    http://10.0.0.80:5000 (or whatever the PC's IP is)
+
+================================================================================
+4. STOPPING THE DASHBOARD
+================================================================================
+
+  Press Ctrl+C in the console window where it's running.
+
+  If the console was closed, open Task Manager and end any "python.exe" process,
+  or from Command Prompt:
+    taskkill /F /IM python.exe
+
+  IMPORTANT: Always make sure old instances are stopped before starting a new one.
+  If multiple python processes are running, the dashboard will serve stale data
+  from the old process. Check with:
+    netstat -ano | findstr ":5000"
+  If anything is LISTENING on port 5000, kill that PID before restarting.
+
+================================================================================
+5. SCOREBOARD PAGE (MAIN VIEW)
+================================================================================
+
+  URL: http://localhost:5000
+
+  LAYOUT (top to bottom):
+
+  HEADER BAR
+    - NOVO logo on top
+    - Current time (HH:MM:SS)- EST
+    - OPC indicator: green "LIVE" = connected to PLC, red "OFF" = disconnected
+    - Link to "Station Detail" page
+
+  STATUS BAR
+    - Shows machine state from PLC: RUNNING (green), IDLE (grey), PAUSED (yellow), ERROR (red)(find out a way to check if a system/ conveyor is moving cuz sometimes it might not be running though turned on)
+    - Right side: elapsed time since shift start
+
+  SHIFT INFO BAR
+    - Shift start time, shift end time, duration, remaining time
+    - Shows "--" if no shift has been started
+
+  PROGRESS BAR on bottom .. a strip - each unit on strip is time elapsed. if production slowed down - yellow bar, goes smooth - green bar, if stopped - red - all these unit bars make up the strip on the bottom like a progress bar.
+ 
+
+  BIG NUMBERS (center of screen)
+    Left side:  TARGET (RIGHT NOW) — pro-rated target for this moment
+                Below it: total shift target
+    Right side: ACTUAL (THIS SHIFT) — parts made since shift started
+                Below it: delta badge showing ahead/behind/on-track
+
+  BOTTOM METRICS (5 columns)
+    - Efficiency: actual / target_now * 100
+    - Parts/Hour: actual parts / elapsed hours (computed from real throughput)
+    - Cycle Time: average seconds per part (run_seconds / parts_made)
+    - Downtime:   total seconds where machine was NOT in RUNNING state
+    - Batch:      current batch part count from PLC
+
+  SHIFT SETUP (bottom bar)
+    - Shift Duration (hrs): default 2, adjustable 0.5 to 12
+    - Shift Target (parts): default 200, must be > 0
+    - "Start / Restart Shift" button
+also show - if station paused. usually whenever theres something wrong .. the system throws an errow on screen and conveyor stops. is there a way we can see those stops  or errors? 
+  MACHINE STATUS (from PLC node MM.Data.Status):
+    0 = IDLE      — machine is stopped, not running
+    1 = RUNNING   — machine is actively running, making parts
+    2 = PAUSED    — machine is paused by operator
+    3 = ERROR     — machine has a fault
+    4 = END OF JOB — batch complete
+
+
+are these variables found anywhere ??
+can you get them ? and whenever there's some error... it clearly shows it . 
+================================================================================
+6. HOW TO START / RESTART A SHIFT
+================================================================================
+
+  1. Wait for the OPC indicator to show green "LIVE" (PLC connected)
+  2. Set shift duration in hours (e.g. 2 for a 2-hour shift)
+  3. Set shift target in parts (e.g. 200 parts)
+  4. Click "Start / Restart Shift"
+  5. Confirm the dialog box
+
+  What happens:
+    - Dashboard snapshots the CURRENT part count from the PLC
+    - From that moment, "Actual" counts only NEW parts made
+    - Target grows proportionally: at 50% of shift time, target = 50% of total
+    - Efficiency, PPH, cycle time, downtime all track from this moment
+
+  EXAMPLE:
+    Shift duration: 2 hours, Target: 200 parts
+    PLC part count when you click Start: 70
+	
+    After 30 minutes (25% of shift):
+      Target (right now) = 200 * 25% = 50
+      If PLC count is now 125: Actual = 125 - 70 = 55
+      Delta: +5 ahead
+      Efficiency: 55/50 * 100 = 110%
+
+    After 1 hour (50% of shift):
+      Target (right now) = 200 * 50% = 100
+      If PLC count is now 165: Actual = 165 - 70 = 95
+      Delta: -5 behind
+      Efficiency: 95/100 * 100 = 95%
+
+  TO RESTART:
+    Click "Start / Restart Shift" again at any time.
+    It re-snapshots the current PLC count and resets everything.
+
+================================================================================
+7. WHAT EACH METRIC MEANS
+================================================================================
+
+  MACHINE STATUS (from PLC node MM.Data.Status):
+    0 = IDLE      — machine is stopped, not running
+    1 = RUNNING   — machine is actively running, making parts
+    2 = PAUSED    — machine is paused by operator
+    3 = ERROR     — machine has a fault
+    4 = END OF JOB — batch complete
+
+  TARGET (RIGHT NOW):
+    = shift_target * (elapsed_time / total_shift_duration)
+    This is the number of parts you SHOULD have made by now to hit your goal.
+    It grows every second.
+
+  ACTUAL (THIS SHIFT):
+    = current PLC TotalPartCount - part count when shift was started
+    Only counts parts made AFTER you clicked Start Shift.
+
+  DELTA:
+    = Actual - Target_Now
+    Positive (green) = ahead of schedule
+    Negative (red)   = behind schedule
+    Zero (blue)      = exactly on track
+
+  EFFICIENCY:
+    = (Actual / Target_Now) * 100
+    Shows as percentage. Green >= 100%, Yellow >= 85%, Red < 85%
+
+  PARTS PER HOUR (PPH):
+    = Actual / (elapsed_hours)
+    Computed from real throughput, not theoretical.
+    Starts showing after 30 seconds of shift time.
+
+  CYCLE TIME:
+    = run_seconds / parts_made
+    Average seconds per part, counting only the time the machine was RUNNING.
+    If machine was idle for 10 min and ran for 50 min making 100 parts: 30s/part
+
+  DOWNTIME:
+    = total seconds where machine status was NOT "RUNNING" (status != 1)
+    Counted from shift start. Includes IDLE, PAUSED, ERROR states.
+
+  BATCH:
+    = BatchPartCount from PLC (MM.Data.BatchPartCount)
+    Shows how many parts in the current batch.
+
+================================================================================
+8. STATION DETAIL PAGE
+================================================================================
+
+  URL: http://localhost:5000/detail
+
+  Shows each of the 7 stations on the rotary indexer:
+
+    ST1 - Loading        (loads part onto fixture)
+    ST2 - Positioning    (positions part)
+    ST3 - Vision Test    (camera inspection, has Pass/Fail)
+    ST4 - Pressure Test  (PSI leak test, has PSILevel)
+    ST5 - Pre-Laser      (prep for laser marking)
+    ST6 - Laser Marking  (marks part, has Pass/Fail/Ready/Complete)
+    ST7 - Post-Laser     (final check)
+
+  Each station card shows:
+    - State value from PLC (integer from State node)
+    - Part Present indicator (yellow dot = part on station)
+
+  Below the station grid is the Event Log showing OPC-UA connect/disconnect
+  events and shift start events from the current shift.
+
+  Link at top-right goes back to the Scoreboard.
+
+================================================================================
+9. API ENDPOINTS (for developers)
+================================================================================
+
+  GET /api/live
+    Returns JSON with all live data: machine status, part counts, shift
+    calculations, station states. Polled every 1 second by the dashboard.
+
+  GET /api/debug
+    Returns raw OPC-UA values, node IDs, and any read errors.
+    Use this to diagnose PLC communication issues.
+
+  POST /api/shift/start
+    Body: {"duration": 2, "target": 200}
+    Starts or restarts a shift. Snapshots current part count.
+
+  GET /api/andon
+    Returns last 30 event log entries from current shift.
+
+================================================================================
+10. OPC-UA NODE MAP (verified by browsing actual PLC)
+================================================================================
+
+  These node IDs were discovered by browsing the PLC's OPC-UA address space.
+  All nodes are under namespace 6, path prefix ::AsGlobalPV:
+
+  MACHINE MANAGER (MM):
+    MM.Data.Status           — Machine state (0=IDLE,1=RUN,2=PAUSE,3=ERR,4=EOJ)
+    MM.Data.TotalPartCount   — Total parts made (cumulative)
+    MM.Data.BatchPartCount   — Parts in current batch
+    MM.Data.BatchCount       — Number of completed batches
+
+  SYSTEM SETTINGS:
+    SystemSettings.Parameters.IndexSpeed  — Indexer speed setting (e.g. 7.0)
+
+  STATIONS (each has .State and .Inputs.PartPresent):
+    Station.Loading.State / .Inputs.PartPresent
+    Station.Positioning.State / .Inputs.PartPresent
+    Station.VisionTest.State / .Inputs.PartPresent / .Inputs.Pass / .Inputs.Fail
+    Station.PressureTest.Inputs.PartPresent / .Inputs.PSILevel
+      (Note: PressureTest does NOT have a .State node)
+    Station.PreLaser.State / .Inputs.PartPresent
+    Station.Laser.State / .Inputs.PartPresent / .Inputs.Ready / .Inputs.Pass
+      / .Inputs.Fail / .Inputs.Complete
+    Station.PostLaser.State / .Inputs.PartPresent
+
+  NODES THAT DO NOT EXIST ON THIS PLC:
+    - AutoState (use MM.Data.Status instead)
+    - cycletime (computed from throughput instead)
+    - SystemSettings.Data.PartCount (use MM.Data.TotalPartCount instead)
+    - SystemSettings.Parameters.PartsPerBatch (not exposed)
+    - SystemSettings.Parameters.NumBatchesTotal (not exposed)
+    - AlarmMgr.* (no alarm manager exposed via OPC-UA)
+    - Station.*.Data.PartPresent (use .Inputs.PartPresent instead)
+
+================================================================================
+11. TROUBLESHOOTING
+================================================================================
+
+  PROBLEM: Dashboard shows "OFF" for OPC, all values are 0 or "--"
+  CAUSE:   PLC not reachable on network
+  FIX:     Check Ethernet cable, verify PC IP is on 192.168.150.x subnet
+           Run: ping 192.168.150.2
+           Dashboard will auto-reconnect when PLC becomes available.
+
+  PROBLEM: Dashboard loads but shows old/stale data
+  CAUSE:   Multiple python processes running on port 5000
+  FIX:     Kill all python processes:
+             taskkill /F /IM python.exe
+           Verify port is free:
+             netstat -ano | findstr ":5000"
+           Then restart: python novo_intelligence.py --live
+
+  PROBLEM: Machine is running but status shows IDLE
+  CAUSE:   Wrong OPC-UA node ID for machine status
+  FIX:     Check /api/debug in browser. The mm_status field should show 1
+           when running. If it shows None, the node path is wrong.
+
+  PROBLEM: Part count not updating
+  CAUSE:   OPC-UA connected but node read failing
+  FIX:     Check /api/debug — look at "read_errors" for the part_count node.
+           If BadNodeIdUnknown, run browse_deep.py to find the correct path.
+
+  PROBLEM: Target stays at 0, never grows
+  CAUSE:   Shift target was set to 0 or shift wasn't started
+  FIX:     Enter a target > 0 in the Shift Target box and click Start Shift.
+
+  PROBLEM: Actual count is way too high (shows total count)
+  CAUSE:   Shift wasn't started, so it shows raw PLC total
+  FIX:     Click Start / Restart Shift. It will snapshot the current count
+           and only track new parts from that point.
+
+  PROBLEM: Port 5000 already in use
+  FIX:     Find and kill the process:
+             netstat -ano | findstr ":5000"
+           Note the PID number, then:
+             taskkill /F /PID <that_number>
+
+  PROBLEM: "no such table: snapshots" error
+  CAUSE:   Database file corrupted or old schema
+  FIX:     Delete novo_historian.db and restart:
+             del novo_historian.db
+             python novo_intelligence.py --live
+
+================================================================================
+12. FILE STRUCTURE
+================================================================================
+
+  novo_intelligence.py   — Main application (Flask + OPC-UA + HTML)
+  novo_historian.db      — SQLite database (auto-created, stores snapshots)
+  requirements.txt       — Python dependencies
+  run_live.bat           — Quick-start batch file
+  browse_plc.py          — Utility: browse PLC OPC-UA tree (shallow)
+  browse_deep.py         — Utility: browse PLC OPC-UA tree (deep, finds all nodes)
+  INSTRUCTIONS.txt       — This file
+
+================================================================================
+  NOVO PRECISION | iAutomation MCC | CP19-0304
+  Dashboard by: Shrut / Claude Code
+================================================================================

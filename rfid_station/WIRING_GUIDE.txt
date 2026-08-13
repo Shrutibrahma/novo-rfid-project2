@@ -1,0 +1,189 @@
+================================================================================
+  RFID CYCLE TRACKER — WIRING & SETUP GUIDE
+  Nucleo-G474RE (MB2046B) + RC522 RFID Reader + Breadboard
+================================================================================
+
+YOUR HARDWARE
+  - STM32 Nucleo-G474RE (MB2046B) — the white board with ST logo
+  - MFRC522 (RC522) RFID module — blue PCB with antenna coil
+  - White RFID card + Blue keychain fob (13.56 MHz Mifare)
+  - Full-size breadboard
+  - Jumper wires (male-to-female, at least 7)
+  - USB cable (already connected — powers the Nucleo + provides serial)
+
+================================================================================
+WIRING — Nucleo-G474RE to RC522
+================================================================================
+
+  The Nucleo board has Arduino-compatible headers on both sides.
+  Use the pins labeled on the RIGHT side (CN10) and LEFT side (CN7).
+
+  RC522 Pin    Nucleo Pin       Header Location
+  ---------    ----------       ----------------
+  3.3V         3V3              CN7 left side, 4th pin from top
+  GND          GND              CN7 left side, 6th pin from top
+  RST          D9  (PC7)        CN10 right side
+  SDA (CS)     D10 (PB6)        CN10 right side
+  SCK          D13 (PA5)        CN10 right side
+  MOSI         D11 (PA7)        CN10 right side
+  MISO         D12 (PA6)        CN10 right side
+  IRQ          (not connected)
+
+  STEP BY STEP:
+    1. Place the RC522 module on the breadboard (pins go into the holes)
+    2. Connect 7 jumper wires from Nucleo to RC522:
+
+       Wire 1 (Red):    Nucleo 3V3  ──→  RC522 VCC (3.3V)
+       Wire 2 (Black):  Nucleo GND  ──→  RC522 GND
+       Wire 3 (Yellow): Nucleo D10  ──→  RC522 SDA
+       Wire 4 (Orange): Nucleo D13  ──→  RC522 SCK
+       Wire 5 (Green):  Nucleo D11  ──→  RC522 MOSI
+       Wire 6 (Blue):   Nucleo D12  ──→  RC522 MISO
+       Wire 7 (White):  Nucleo D9   ──→  RC522 RST
+
+    3. Leave IRQ pin on RC522 unconnected
+
+  VISUAL LAYOUT:
+
+    Nucleo-G474RE                    Breadboard + RC522
+    ┌──────────────┐                ┌─────────────────┐
+    │         3V3 ─┼── red ────────┼── VCC            │
+    │         GND ─┼── black ──────┼── GND            │
+    │  D9  (PC7) ─┼── white ──────┼── RST            │
+    │  D10 (PB6) ─┼── yellow ─────┼── SDA            │
+    │  D11 (PA7) ─┼── green ──────┼── MOSI           │
+    │  D12 (PA6) ─┼── blue ───────┼── MISO           │
+    │  D13 (PA5) ─┼── orange ─────┼── SCK            │
+    │              │               │   IRQ (skip)     │
+    │   [USB]      │               │   [RFID-RC522]   │
+    └──────────────┘                └─────────────────┘
+
+  IMPORTANT NOTES:
+    - RC522 runs on 3.3V — use the 3V3 pin, NOT the 5V pin
+    - The Nucleo has TWO USB connectors — use the one labeled "USB STLINK"
+      (the small one near the ST-Link chip, top of board)
+    - The green and red LEDs on the Nucleo should be on when powered
+
+================================================================================
+FLASHING THE FIRMWARE — Arduino IDE (Recommended)
+================================================================================
+
+  1. Install Arduino IDE (https://www.arduino.cc/en/software)
+
+  2. Add STM32 board support:
+     - File → Preferences
+     - "Additional Boards Manager URLs" → add this URL:
+       https://github.com/stm32duino/BoardManagerFiles/raw/main/package_stmicroelectronics_index.json
+     - Click OK
+
+  3. Install STM32 boards:
+     - Tools → Board → Boards Manager
+     - Search "STM32"
+     - Install "STM32 MCU based boards" by STMicroelectronics
+
+  4. Install MFRC522 library:
+     - Sketch → Include Library → Manage Libraries
+     - Search "MFRC522"
+     - Install "MFRC522" by GithubCommunity (miguelbalboa)
+
+  5. Select your board:
+     - Tools → Board → STM32 boards groups → Nucleo-64
+     - Tools → Board part number → Nucleo G474RE
+     - Tools → Upload method → STM32CubeProgrammer (SWD)
+     - Tools → Port → (select the COM port that appeared when you plugged in)
+
+  6. Open the sketch:
+     - File → Open → navigate to rfid_station/stm32_firmware/rfid_cycle_counter.ino
+
+  7. Upload:
+     - Click the Upload button (→ arrow)
+     - Wait for "Upload complete"
+
+  8. Test:
+     - Tools → Serial Monitor → set baud to 115200
+     - You should see: "RC522 v=0x92" then "RC522 OK" then "RFID_READY"
+     - Tap the blue fob or white card on the RC522 antenna area
+     - You should see: "RFID:AABBCCDD:12345" (your card's UID + timestamp)
+
+  If you see "RC522 ERROR: check wiring!" → double-check all 7 wires.
+  If version shows 0x00 or 0xFF → wiring issue (usually SDA or SCK).
+
+================================================================================
+FINDING YOUR COM PORT (for the Python dashboard)
+================================================================================
+
+  The Nucleo-G474RE creates a virtual COM port via the ST-Link USB.
+
+  1. Open Device Manager (Win+X → Device Manager)
+  2. Expand "Ports (COM & LPT)"
+  3. Look for "STMicroelectronics STLink Virtual COM Port (COM_)"
+  4. Note the COM number (e.g. COM3)
+
+  Or from PowerShell:
+    Get-WmiObject Win32_SerialPort | Select DeviceID, Description
+
+================================================================================
+RUNNING THE DASHBOARD
+================================================================================
+
+  INSTALL (one time):
+    pip install flask pyserial
+
+  DEMO MODE (test dashboard without hardware):
+    cd rfid_station
+    python rfid_tracker.py --demo
+
+  LIVE MODE (with Nucleo connected):
+    cd rfid_station
+    python rfid_tracker.py --port COM3    (replace COM3 with your port)
+
+  Dashboard opens at: http://localhost:5001
+
+  HOW TO USE:
+    1. Open dashboard in browser
+    2. Set session duration and target cycle count
+    3. Click "Start / Restart Session"
+    4. Tap RFID card on the RC522 reader for each completed cycle
+    5. Watch the cycle time graph build up:
+       - GREEN bars = normal cycle time
+       - YELLOW bars = slower than average (> avg + 1 standard deviation)
+       - RED bars = way off (> avg + 2 standard deviations)
+    6. Cyan dashed line shows the running average
+
+================================================================================
+TROUBLESHOOTING
+================================================================================
+
+  PROBLEM: Arduino IDE can't find the board
+  FIX:     Make sure you added the boards URL in Preferences and installed
+           "STM32 MCU based boards" from Boards Manager.
+
+  PROBLEM: Upload fails — "No STLink detected"
+  FIX:     Install STM32CubeProgrammer from ST website (free).
+           Make sure USB cable is in the ST-Link USB port (top of board).
+
+  PROBLEM: Serial Monitor shows nothing
+  FIX:     Check baud rate is 115200. Try unplugging and re-plugging USB.
+           Make sure Arduino Serial Monitor is closed when running the
+           Python dashboard (only one app can use COM port at a time).
+
+  PROBLEM: "RC522 ERROR: check wiring!"
+  FIX:     Most common issues:
+           - SDA wire not connected to D10
+           - Using 5V instead of 3.3V
+           - Loose breadboard connections
+           - MOSI/MISO swapped
+
+  PROBLEM: Card taps don't register
+  FIX:     Hold the card flat against the RC522 antenna (the coil pattern).
+           The read range is about 2-3 cm. Try both the card and the fob.
+
+  PROBLEM: Python "serial.serialutil.SerialException: could not open port"
+  FIX:     Close Arduino IDE Serial Monitor first — only one program can
+           use the COM port at a time.
+
+  PROBLEM: Double-counting taps
+  FIX:     Firmware has 2-second debounce. Tap and remove quickly.
+           If still happening, increase DEBOUNCE_MS in the .ino file.
+
+================================================================================

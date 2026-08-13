@@ -1,0 +1,36 @@
+import serial, time
+
+print("=" * 50)
+print("  SPI LOOPBACK TEST")
+print("=" * 50)
+print()
+print("This tests if the Nucleo's SPI pins D11 and D12")
+print("are actually wired and working — no RC522 needed.")
+print()
+print("STEP 1: Remove the wire from RC522 MISO to Nucleo D12")
+print("STEP 2: Take a spare jumper wire")
+print("STEP 3: Connect Nucleo D11 directly to Nucleo D12")
+print("        (short MOSI to MISO on the Nucleo itself)")
+print()
+input("Press Enter once D11 and D12 are shorted together...")
+print()
+print("Now press the RESET button on the Nucleo board...")
+print("Watching for 8 seconds...")
+print("-" * 50)
+
+s = serial.Serial('COM3', 115200, timeout=2)
+start = time.time()
+while time.time() - start < 8:
+    line = s.readline().decode('utf-8', errors='ignore').strip()
+    if line:
+        print(line)
+s.close()
+
+print("-" * 50)
+print()
+print("RESULT:")
+print("  If you saw 0xFF again → D12 is not SPI MISO or wire not seated")
+print("  If you saw a DIFFERENT value (any non-FF) → SPI works, RC522 wire is the problem")
+print("  If you saw 0x92 → miracle! somehow RC522 is reading through loopback")
+print()
+input("Press Enter to exit.")
